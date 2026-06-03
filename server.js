@@ -601,9 +601,48 @@ app.post('/api/auth/register', async (req, res) => {
     }
 });
 
+// 登入嘗試限制（防暴力破解）
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 分鐘
+const MAX_LOGIN_ATTEMPTS = 10;
+
+function getLoginKey(req) {
+    return req.ip || req.socket.remoteAddress;
+}
+
+function checkLoginRateLimit(req) {
+    const key = getLoginKey(req);
+    const now = Date.now();
+    const record = loginAttempts.get(key) || { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+
+    if (now > record.resetAt) {
+        record.count = 0;
+        record.resetAt = now + LOGIN_WINDOW_MS;
+    }
+
+    record.count++;
+    loginAttempts.set(key, record);
+
+    if (record.count > MAX_LOGIN_ATTEMPTS) {
+        const waitSec = Math.ceil((record.resetAt - now) / 1000);
+        return { limited: true, waitSec };
+    }
+    return { limited: false };
+}
+
+function clearLoginAttempts(req) {
+    loginAttempts.delete(getLoginKey(req));
+}
+
 // API 路由：用戶登入
 app.post('/api/auth/login', async (req, res) => {
     const { username, password, captcha, rememberMe } = req.body;
+
+    // 檢查登入頻率限制
+    const rateCheck = checkLoginRateLimit(req);
+    if (rateCheck.limited) {
+        return res.status(429).json({ error: `登入嘗試次數過多，請 ${rateCheck.waitSec} 秒後再試` });
+    }
 
     if (!username || !password) {
         return res.status(400).json({ error: '請輸入使用者名稱/Email 和密碼' });
@@ -666,6 +705,9 @@ app.post('/api/auth/login', async (req, res) => {
             } else {
                 req.session.cookie.maxAge = 24 * 60 * 60 * 1000; // 1 天（預設）
             }
+
+            // 登入成功後清除頻率限制計數
+            clearLoginAttempts(req);
 
             // 更新最後登入時間
             db.run('UPDATE accounts SET last_login = CURRENT_TIMESTAMP WHERE id = ?', [user.id]);
