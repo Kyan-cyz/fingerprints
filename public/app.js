@@ -1016,6 +1016,7 @@ class MultiFingerprintApp {
         const refreshRegisterCaptcha = document.getElementById('refreshRegisterCaptcha');
         const logoutBtn = document.getElementById('logoutBtn');
         const logoutTopBtn = document.getElementById('logoutTopBtn');
+        const toggleLoginPassword = document.getElementById('toggleLoginPassword');
 
         collectBtn.addEventListener('click', () => this.showPrivacyModal());
         clearBtn.addEventListener('click', () => this.clearResults());
@@ -1032,6 +1033,23 @@ class MultiFingerprintApp {
         logoutBtn.addEventListener('click', () => this.logout());
         logoutTopBtn.addEventListener('click', () => this.logout());
 
+        if (toggleLoginPassword) {
+            toggleLoginPassword.addEventListener('click', () => this.togglePasswordVisibility('loginPassword', 'toggleLoginPassword'));
+        }
+
+        // Enter 鍵提交登入表單
+        ['loginUsername', 'loginPassword', 'loginCaptcha'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this.login();
+                    }
+                });
+            }
+        });
+
         // 點擊背景關閉彈出視窗
         authModal.addEventListener('click', (e) => {
             if (e.target === authModal) {
@@ -1045,7 +1063,7 @@ class MultiFingerprintApp {
                 this.closePrivacyModal();
             }
         });
-        
+
         // ESC 鍵關閉彈出視窗
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
@@ -1057,6 +1075,22 @@ class MultiFingerprintApp {
                 }
             }
         });
+    }
+
+    // 密碼可見性切換
+    togglePasswordVisibility(inputId, btnId) {
+        const input = document.getElementById(inputId);
+        const btn = document.getElementById(btnId);
+        if (!input || !btn) return;
+
+        const isPassword = input.type === 'password';
+        input.type = isPassword ? 'text' : 'password';
+
+        const eyeOpen = btn.querySelector('.eye-open');
+        const eyeClosed = btn.querySelector('.eye-closed');
+        if (eyeOpen) eyeOpen.style.display = isPassword ? 'none' : '';
+        if (eyeClosed) eyeClosed.style.display = isPassword ? '' : 'none';
+        btn.setAttribute('aria-label', isPassword ? '隱藏密碼' : '顯示密碼');
     }
 
     // 顯示隱私同意視窗
@@ -1169,6 +1203,12 @@ class MultiFingerprintApp {
         const successDiv = document.getElementById('formSuccessMessage');
         if (errorDiv) errorDiv.style.display = 'none';
         if (successDiv) successDiv.style.display = 'none';
+
+        // 清除欄位錯誤狀態
+        document.querySelectorAll('.input-error').forEach(el => el.classList.remove('input-error', 'shake'));
+
+        // 重置登入按鈕狀態
+        this.setLoginLoading(false);
     }
 
     // 顯示登入表單
@@ -1309,23 +1349,46 @@ class MultiFingerprintApp {
         }
     }
 
+    // 設定登入按鈕載入狀態
+    setLoginLoading(isLoading) {
+        const btn = document.getElementById('loginBtn');
+        if (!btn) return;
+        const text = btn.querySelector('.btn-text');
+        const spinner = btn.querySelector('.btn-spinner');
+        btn.disabled = isLoading;
+        if (text) text.textContent = isLoading ? '登入中...' : '登入';
+        if (spinner) spinner.style.display = isLoading ? 'inline-block' : 'none';
+    }
+
     // 登入
     async login() {
-        const username = document.getElementById('loginUsername').value.trim();
-        const password = document.getElementById('loginPassword').value;
-        const captcha = document.getElementById('loginCaptcha').value;
+        const usernameEl = document.getElementById('loginUsername');
+        const passwordEl = document.getElementById('loginPassword');
+        const captchaEl = document.getElementById('loginCaptcha');
+        const username = usernameEl.value.trim();
+        const password = passwordEl.value;
+        const captcha = captchaEl.value;
         const rememberMe = document.getElementById('rememberMe').checked;
 
+        // 清除先前的錯誤狀態
+        [usernameEl, passwordEl, captchaEl].forEach(el => el && el.classList.remove('input-error', 'shake'));
+
         if (!username || !password) {
+            if (!username) { usernameEl.classList.add('input-error', 'shake'); }
+            if (!password) { passwordEl.classList.add('input-error', 'shake'); }
             this.showFormError('請輸入用戶名/Email 和密碼');
+            setTimeout(() => [usernameEl, passwordEl].forEach(el => el.classList.remove('shake')), 400);
             return;
         }
 
         if (!captcha) {
+            captchaEl.classList.add('input-error', 'shake');
             this.showFormError('請完成驗證碼');
+            setTimeout(() => captchaEl.classList.remove('shake'), 400);
             return;
         }
 
+        this.setLoginLoading(true);
         try {
             const response = await fetch('/api/auth/login', {
                 method: 'POST',
@@ -1350,12 +1413,14 @@ class MultiFingerprintApp {
                 this.showSuccess(`歡迎回來，${data.user.username}！${rememberText}`);
             } else {
                 this.showFormError(data.error || '登入失敗');
-                // 刷新驗證碼
+                passwordEl.classList.add('input-error');
                 this.loadCaptcha('login');
             }
         } catch (error) {
             console.error('登入失敗:', error);
             this.showFormError('登入失敗: ' + error.message);
+        } finally {
+            this.setLoginLoading(false);
         }
     }
 
